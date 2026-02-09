@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>راصد – متابعة الطالب</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{font-family:Cairo,Tahoma;margin:0;background:#f4f6f8}
+header{background:#2c3e50;color:#fff;text-align:center;padding:20px}
+.container{max-width:1100px;margin:auto;padding:20px}
+.card{background:#fff;border-radius:10px;padding:20px;margin-bottom:20px}
+select,input,button{width:100%;padding:10px;margin:6px 0}
+button{background:#2c3e50;color:#fff;border:none;cursor:pointer}
+.like{background:#e74c3c;padding:5px 10px;border-radius:20px}
+.like.active{background:#27ae60}
+table{width:100%;border-collapse:collapse}
+th,td{border-bottom:1px solid #ddd;padding:8px;text-align:center}
+.hidden{display:none}
+canvas{max-height:300px}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>📘 راصد – متابعة الطالب</h1>
+<p>الحضور • الانضباط • السلوك الإيجابي • التحصيل</p>
+</header>
+
+<div class="container">
+
+<div class="card" id="loginCard">
+<input id="roleInput" placeholder="اكتب: معلم أو ولي أمر">
+<button onclick="login()">دخول</button>
+</div>
+
+<div class="card hidden" id="dashboard">
+
+<h3>الفصل</h3>
+<select id="classSelect" onchange="loadStudents()"></select>
+
+<h3>الطالب</h3>
+<select id="studentSelect" onchange="showStudent()"></select>
+
+<!-- أدوات المعلم -->
+<div id="teacherTools">
+<h3>➕ إضافة طالب</h3>
+<input id="newStudentName" placeholder="اسم الطالب">
+<button onclick="addStudent()">إضافة الطالب</button>
+
+<h3>➕ إضافة سجل يومي</h3>
+<input type="date" id="dateInput">
+<select id="attInput">
+<option value="✔">✔ حاضر</option>
+<option value="✖">✖ غائب</option>
+</select>
+<input id="disInput" placeholder="الانضباط (1–5)">
+<input id="behInput" placeholder="السلوك الإيجابي (1–5)">
+<input id="achInput" placeholder="التحصيل (رقم فقط)">
+<button onclick="addDaily()">إضافة اليوم</button>
+</div>
+
+<table id="dataTable">
+<tr>
+<th>اليوم</th>
+<th>التاريخ الهجري</th>
+<th>الحضور</th>
+<th>الانضباط</th>
+<th>السلوك</th>
+<th>التحصيل</th>
+<th>إعجاب</th>
+</tr>
+</table>
+
+<div class="card">
+<h3>📊 الإحصائيات</h3>
+<canvas id="statsChart"></canvas>
+</div>
+
+<button onclick="exportPDF()">📄 تحميل PDF</button>
+
+</div>
+</div>
+
+<script>
+// ================= أدوات التاريخ الهجري =================
+function getHijri(dateStr){
+  const d = new Date(dateStr);
+  const day = new Intl.DateTimeFormat('ar-SA',{weekday:'long'}).format(d);
+  const hijri = new Intl.DateTimeFormat('ar-SA-u-ca-islamic',
+    {day:'numeric',month:'long',year:'numeric'}).format(d);
+  return {day,hijri};
+}
+
+// ================= البيانات =================
+let classes = JSON.parse(localStorage.getItem("classes")) || [
+  { name:"الصف الثاني ثانوي شعبة 3", students:[] }
+];
+let likes = JSON.parse(localStorage.getItem("likes")) || {};
+let role="", chart;
+
+// ================= حفظ =================
+function saveData(){
+  localStorage.setItem("classes", JSON.stringify(classes));
+}
+
+// ================= دخول =================
+function login(){
+  role = roleInput.value.trim();
+  loginCard.style.display="none";
+  dashboard.classList.remove("hidden");
+  if(role!=="معلم") teacherTools.style.display="none";
+  loadClasses();
+}
+
+// ================= فصول =================
+function loadClasses(){
+  classSelect.innerHTML="";
+  classes.forEach((c,i)=>{
+    classSelect.innerHTML+=`<option value="${i}">${c.name}</option>`;
+  });
+  loadStudents();
+}
+
+// ================= طلاب =================
+function loadStudents(){
+  studentSelect.innerHTML="";
+  let c=classSelect.value;
+  classes[c].students.forEach((s,i)=>{
+    studentSelect.innerHTML+=`<option value="${i}">${s.name}</option>`;
+  });
+  showStudent();
+}
+
+// ================= إضافة طالب =================
+function addStudent(){
+  let name=newStudentName.value.trim();
+  if(!name) return alert("أدخل اسم الطالب");
+  classes[classSelect.value].students.push({name,records:[]});
+  saveData();
+  newStudentName.value="";
+  loadStudents();
+}
+
+// ================= إضافة يوم =================
+function addDaily(){
+  let c=classSelect.value, s=studentSelect.value;
+  classes[c].students[s].records.push({
+    date:dateInput.value,
+    att:attInput.value,
+    dis:Number(disInput.value),
+    beh:Number(behInput.value),
+    ach:Number(achInput.value)
+  });
+  saveData();
+  showStudent();
+}
+
+// ================= عرض =================
+function showStudent(){
+  let c=classSelect.value, s=studentSelect.value;
+  if(!classes[c].students[s]) return;
+  let r=classes[c].students[s].records;
+  dataTable.innerHTML=`<tr>
+<th>اليوم</th><th>التاريخ الهجري</th><th>الحضور</th>
+<th>الانضباط</th><th>السلوك</th><th>التحصيل</th><th>إعجاب</th></tr>`;
+  r.forEach((d,i)=>{
+    let key=`${c}_${s}_${i}`;
+    let h=getHijri(d.date);
+    dataTable.innerHTML+=`
+<tr>
+<td>${h.day}</td>
+<td>${h.hijri}</td>
+<td>${d.att}</td>
+<td>${d.dis}</td>
+<td>${d.beh}</td>
+<td>${d.ach}</td>
+<td><button class="like ${likes[key]?"active":""}"
+onclick="toggleLike('${key}')">👍</button></td>
+</tr>`;
+  });
+  drawChart(r);
+}
+
+// ================= إعجاب =================
+function toggleLike(k){
+  likes[k]=!likes[k];
+  localStorage.setItem("likes",JSON.stringify(likes));
+  showStudent();
+}
+
+// ================= الرسم =================
+function drawChart(r){
+  if(!r.length) return;
+  if(chart) chart.destroy();
+  chart=new Chart(statsChart,{
+    type:"line",
+    data:{
+      labels:r.map(x=>getHijri(x.date).hijri),
+      datasets:[
+        {label:"التحصيل",data:r.map(x=>x.ach),borderColor:"orange"},
+        {label:"الانضباط",data:r.map(x=>x.dis),borderColor:"green"},
+        {label:"السلوك",data:r.map(x=>x.beh),borderColor:"blue"}
+      ]
+    }
+  });
+}
+
+// ================= PDF =================
+function exportPDF(){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF();
+  let c=classSelect.value, s=studentSelect.value;
+  let st=classes[c].students[s];
+  doc.text(`تقرير الطالب: ${st.name}`,10,15);
+  let y=30;
+  st.records.forEach(d=>{
+    let h=getHijri(d.date);
+    doc.text(`${h.day} | ${h.hijri} | حضور:${d.att} | انضباط:${d.dis} | سلوك:${d.beh} | تحصيل:${d.ach}`,10,y);
+    y+=8;
+    if(y>280){doc.addPage();y=20;}
+  });
+  doc.save(`${st.name}.pdf`);
+}
+</script>
+
+</body>
+</html>
